@@ -54,7 +54,7 @@
       "entitlements": null,
       "exceptionDomain": null,
       "frameworks": [],
-      "signingIdentity": null
+      "signingIdentity": "-"
     },
     "windows": {
       "certificateThumbprint": null,
