@@ -150,6 +150,8 @@
     "updateAvailable": "Atualização disponível!",
     "checkFailed": "Verificação falhou",
     "failedToCheckUpdates": "Falha ao verificar atualizações",
+    "installUpdate": "Instalar e reiniciar",
+    "installFailed": "Falha ao instalar a atualização",
     "updateAvailableToast": "Atualização {{version}} disponível",
     "removeKeyTitle": "Remover chave de API",
     "removeKeyMessage": "Isso vai remover a chave de API do chaveiro do SO. Você precisará inseri-la novamente para usar o Companion.",

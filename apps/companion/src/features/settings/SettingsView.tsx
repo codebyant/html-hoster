@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Lock, Eye, EyeOff } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -24,7 +24,7 @@ import i18next from "../../shared/lib/i18n";
 import { testConnection, testAuth } from "../../shared/api/client";
 import { apiUrlSchema } from "../../shared/lib/validation";
 import type { Settings } from "./settings.schema";
-import { check as checkUpdate } from "@tauri-apps/plugin-updater";
+import { check as checkUpdate, type Update } from "@tauri-apps/plugin-updater";
 import { getVersion } from "@tauri-apps/api/app";
 import { openExternal } from "../../shared/lib/openExternal";
 
@@ -49,7 +49,10 @@ export function SettingsView({ onNavigate: _nav }: Props) {
   const [deleteKeyOpen, setDeleteKeyOpen] = useState(false);
   const [deletingKey, setDeletingKey] = useState(false);
 
-  const [updateStatus, setUpdateStatus] = useState<"idle" | "checking" | "available" | "none" | "error">("idle");
+  const [updateStatus, setUpdateStatus] = useState<"idle" | "checking" | "available" | "installing" | "none" | "error">("idle");
+  const [updateProgress, setUpdateProgress] = useState<number | null>(null);
+  const [updateError, setUpdateError] = useState("");
+  const pendingUpdate = useRef<Update | null>(null);
 
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -123,17 +126,46 @@ export function SettingsView({ onNavigate: _nav }: Props) {
 
   async function handleCheckUpdate() {
     setUpdateStatus("checking");
+    setUpdateError("");
     try {
       const update = await checkUpdate();
+      pendingUpdate.current = update;
       if (update) {
         setUpdateStatus("available");
         toast("info", t("settings.updateAvailableToast", { version: update.version }));
       } else {
         setUpdateStatus("none");
       }
-    } catch {
+    } catch (err) {
       setUpdateStatus("error");
+      setUpdateError(`${t("settings.checkFailed")}: ${String(err)}`);
       toast("error", t("settings.failedToCheckUpdates"));
+    }
+  }
+
+  async function handleInstallUpdate() {
+    const update = pendingUpdate.current;
+    if (!update) return;
+    setUpdateStatus("installing");
+    setUpdateProgress(null);
+    setUpdateError("");
+    let total = 0;
+    let received = 0;
+    try {
+      // On Windows the app exits as soon as the installer starts.
+      await update.downloadAndInstall((event) => {
+        if (event.event === "Started") {
+          total = event.data.contentLength ?? 0;
+        } else if (event.event === "Progress") {
+          received += event.data.chunkLength;
+          if (total > 0) setUpdateProgress(Math.min(100, Math.round((received / total) * 100)));
+        }
+      });
+      await invoke("restart_app");
+    } catch (err) {
+      setUpdateStatus("available");
+      setUpdateError(`${t("settings.installFailed")}: ${String(err)}`);
+      toast("error", t("settings.installFailed"));
     }
   }
 
@@ -276,13 +308,20 @@ export function SettingsView({ onNavigate: _nav }: Props) {
       {/* Updates */}
       <Section title={t("settings.updates")}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <Button variant="outline" size="sm" onClick={handleCheckUpdate} loading={updateStatus === "checking"} style={{ flex: 1, justifyContent: "center" }}>
-            {t("settings.checkForUpdates")}
-          </Button>
+          {updateStatus === "available" || updateStatus === "installing" ? (
+            <Button size="sm" onClick={handleInstallUpdate} loading={updateStatus === "installing"} style={{ flex: 1, justifyContent: "center" }}>
+              {t("settings.installUpdate")}
+            </Button>
+          ) : (
+            <Button variant="outline" size="sm" onClick={handleCheckUpdate} loading={updateStatus === "checking"} style={{ flex: 1, justifyContent: "center" }}>
+              {t("settings.checkForUpdates")}
+            </Button>
+          )}
           {updateStatus === "none" && <span style={{ fontSize: 11.5, color: "var(--fg-muted)" }}>{t("settings.upToDate")}</span>}
           {updateStatus === "available" && <span style={{ fontSize: 11.5, color: "var(--success)" }}>{t("settings.updateAvailable")}</span>}
-          {updateStatus === "error" && <span style={{ fontSize: 11.5, color: "var(--error)" }}>{t("settings.checkFailed")}</span>}
+          {updateStatus === "installing" && updateProgress !== null && <span style={{ fontSize: 11.5, color: "var(--fg-muted)" }}>{updateProgress}%</span>}
         </div>
+        {updateError && <div style={{ fontSize: 11.5, color: "var(--error)", wordBreak: "break-word" }}>{updateError}</div>}
       </Section>
 
       {/* About */}

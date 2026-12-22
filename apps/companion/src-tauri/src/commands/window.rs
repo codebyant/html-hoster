@@ -56,3 +56,8 @@ pub fn expand_window(window: WebviewWindow, width: f64, height: f64) -> Result<(
         .set_size(LogicalSize::new(width, height))
         .map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub fn restart_app(app: tauri::AppHandle) {
+    app.restart();
+}
