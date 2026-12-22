@@ -41,6 +41,7 @@ pub fn run() {
             commands::window::resize_window,
             commands::window::expand_window,
             commands::shortcut::register_shortcut,
+            commands::window::restart_app,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

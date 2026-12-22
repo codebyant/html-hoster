@@ -6,7 +6,56 @@ on:
       - 'companion-v*'
 
 jobs:
+  # One draft release is created up front so the matrix jobs do not race to create it.
+  # It is only published after latest.json is complete, so the updater endpoint
+  # (releases/latest/download/latest.json) never points at a half-built release.
+  # That endpoint follows the repo's "latest" release: any other non-prerelease
+  # release published in this repo would need to ship latest.json too.
+  create-release:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      release_id: ${{ steps.release.outputs.release_id }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Check updater signing setup
+        env:
+          SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::error::Secret TAURI_SIGNING_PRIVATE_KEY is not set"
+            exit 1
+          fi
+          if [ -z "$(jq -r '.plugins.updater.pubkey' apps/companion/src-tauri/tauri.conf.json)" ]; then
+            echo "::error::plugins.updater.pubkey is empty in tauri.conf.json"
+            exit 1
+          fi
+
+      - name: Create draft release
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#companion-v}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            PRERELEASE=false
+            [[ "$VERSION" == *-* ]] && PRERELEASE=true
+            gh release create "$TAG" --verify-tag --draft --prerelease="$PRERELEASE" \
+              --title "Companion v$VERSION" \
+              --notes "## html-hoster Companion v$VERSION
+
+          Download the installer for your platform below."
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "release_id=$(gh release view "$TAG" --json databaseId -q .databaseId)" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: create-release
     permissions:
       contents: write
     strategy:
@@ -19,27 +68,19 @@ jobs:
             args: '--target aarch64-apple-darwin'
           - platform: macos-latest
             args: '--target x86_64-apple-darwin'
-          - platform: ubuntu-22.04
+          - platform: ubuntu-24.04
             args: ''
 
     runs-on: ${{ matrix.platform }}
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Extract version from tag
-        id: version
-        shell: bash
-        run: |
-          TAG="${{ github.ref_name }}"
-          VERSION="${TAG#companion-v}"
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+        uses: actions/checkout@v7
 
       - name: Update tauri.conf.json version
         shell: bash
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
+          VERSION="${{ needs.create-release.outputs.version }}"
           perl -i -pe "s/\"version\": \".*\"/\"version\": \"$VERSION\"/" apps/companion/src-tauri/tauri.conf.json
 
       - name: Setup Bun
@@ -56,12 +97,12 @@ jobs:
           workspaces: './apps/companion/src-tauri -> target'
 
       - name: Install Linux dependencies
-        if: matrix.platform == 'ubuntu-22.04'
+        if: matrix.platform == 'ubuntu-24.04'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev \
-            libappindicator3-dev \
+            libayatana-appindicator3-dev \
             librsvg2-dev \
             patchelf
 
@@ -70,7 +111,7 @@ jobs:
         working-directory: apps/companion
 
       - name: Build and upload to release
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -80,13 +121,28 @@ jobs:
           CARGO_NET_RETRY: '5'
         with:
           projectPath: apps/companion
-          tagName: ${{ github.ref_name }}
-          releaseName: 'Companion v${{ steps.version.outputs.version }}'
-          releaseBody: |
-            ## html-hoster Companion v${{ steps.version.outputs.version }}
-
-            Download the installer for your platform below.
-          releaseDraft: false
-          prerelease: ${{ contains(steps.version.outputs.version, '-') }}
-          updaterJsonKeepUniversal: true
+          releaseId: ${{ needs.create-release.outputs.release_id }}
+          # Also retries the latest.json merge when two jobs upload it at once.
+          retryAttempts: 2
           args: ${{ matrix.args }}
+
+  publish-release:
+    needs: [create-release, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Verify latest.json covers every platform
+        run: |
+          gh release download "$TAG" --pattern latest.json
+          for p in windows-x86_64 darwin-aarch64 darwin-x86_64 linux-x86_64; do
+            jq -e --arg p "$p" '.platforms[$p] | .url and .signature' latest.json >/dev/null \
+              || { echo "::error::latest.json is missing $p"; exit 1; }
+          done
+
+      - name: Publish release
+        run: gh release edit "$TAG" --draft=false
