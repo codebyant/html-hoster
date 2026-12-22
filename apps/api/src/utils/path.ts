@@ -43,6 +43,25 @@ export function normalize_path(raw: string): string {
   return cleaned;
 }
 
+// Paths taken by the server's own routes: a page published there is never served.
+const RESERVED_EXACT = new Set(["health", "mcp"]);
+const RESERVED_PREFIXES = new Set(["assets", "i18n"]);
+
+/**
+ * normalize_path plus the reserved-route check. Use it for writes only, so that
+ * pages published before the check existed can still be inspected and deleted.
+ */
+export function normalize_publish_path(raw: string): string {
+  const cleaned = normalize_path(raw);
+  const first = cleaned.split("/")[0];
+
+  if (RESERVED_EXACT.has(cleaned) || RESERVED_PREFIXES.has(first)) {
+    throw new PathError(`Path "${cleaned}" is reserved by the server`);
+  }
+
+  return cleaned;
+}
+
 export class PathError extends Error {
   constructor(message: string) {
     super(message);

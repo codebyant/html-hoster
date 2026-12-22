@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import { require_api_key } from "../middleware/auth.js";
 import { block_writes_in_demo } from "../middleware/demo.js";
 import { create_storage } from "../storage/index.js";
-import { normalize_path, PathError } from "../utils/path.js";
+import { normalize_path, normalize_publish_path, PathError } from "../utils/path.js";
 import { config } from "../config.js";
 
 const storage = create_storage();
@@ -33,10 +33,10 @@ api_router.get("/pages", require_api_key, async (c) => {
   });
 });
 
-function extract_path(c: Context): { page_path: string } | Response {
+function extract_path(c: Context, normalize = normalize_path): { page_path: string } | Response {
   const raw = c.req.path.replace(/^\/api\/pages\/?/, "");
   try {
-    return { page_path: normalize_path(raw) };
+    return { page_path: normalize(raw) };
   } catch (e) {
     const msg = e instanceof PathError ? e.message : "Invalid path";
     return c.json({ success: false, error: msg }, 400) as Response;
@@ -57,7 +57,7 @@ function check_size(html: string): Response | null {
 
 // PUT /api/pages/:path — create or update via JSON body
 api_router.put("/pages/*", async (c) => {
-  const result = extract_path(c);
+  const result = extract_path(c, normalize_publish_path);
   if (result instanceof Response) return result;
   const { page_path } = result;
 
@@ -81,7 +81,7 @@ api_router.put("/pages/*", async (c) => {
 
 // POST /api/pages/:path — create or update via multipart file upload
 api_router.post("/pages/*", async (c) => {
-  const result = extract_path(c);
+  const result = extract_path(c, normalize_publish_path);
   if (result instanceof Response) return result;
   const { page_path } = result;
 

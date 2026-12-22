@@ -7,7 +7,7 @@ import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { randomUUID } from "node:crypto";
 import { config } from "../config.js";
 import { create_storage } from "../storage/index.js";
-import { normalize_path, PathError } from "../utils/path.js";
+import { normalize_path, normalize_publish_path, PathError } from "../utils/path.js";
 import { require_api_key } from "../middleware/auth.js";
 
 export const mcp_router = new Hono();
@@ -132,7 +132,7 @@ function build_mcp_server(): Server {
         const { path: raw_path, html } = args as { path: unknown; html: unknown };
         if (typeof html !== "string" || !html.trim()) return err("'html' must be a non-empty string");
         let page_path: string;
-        try { page_path = parse_path(raw_path); }
+        try { page_path = normalize_publish_path(parse_path(raw_path)); }
         catch (e) { return err(e instanceof Error ? e.message : "Invalid path"); }
         const bytes = Buffer.byteLength(html, "utf-8");
         if (bytes > config.max_html_bytes) {
@@ -204,20 +204,16 @@ mcp_router.get("/", require_api_key, (c) => {
 
     // Keep alive until client disconnects
     await new Promise<void>((resolve) => {
+      const ping = setInterval(() => {
+        stream.writeSSE({ event: "ping", data: "" });
+      }, 30_000);
+
       stream.onAbort(() => {
+        clearInterval(ping);
         sessions.delete(session_id);
         transport.close();
         resolve();
       });
-
-      const ping = setInterval(async () => {
-        try {
-          await stream.writeSSE({ event: "ping", data: "" });
-        } catch {
-          clearInterval(ping);
-          resolve();
-        }
-      }, 30_000);
     });
   });
 });

@@ -81,7 +81,7 @@ curl -X DELETE http://localhost:3000/api/pages/my-page \
 
 ### Path rules
 
-Segments: `[a-zA-Z0-9_-]` only, max 5 levels deep, cannot start with `api`.
+Segments: `[a-zA-Z0-9_-]` only, max 5 levels deep, cannot start with `api`. New pages also cannot start with `assets` or `i18n`, or be named `health` or `mcp`.
 
 Valid: `my-page`, `docs/getting-started`, `campaigns/2025/hero`  
 Invalid: `../etc/passwd`, `api/anything`, `my page` (space), `page.html` (dot)
