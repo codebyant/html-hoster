@@ -118,7 +118,7 @@ function build_spec() {
             required: true,
             schema: { type: "string" },
             description:
-              "Normalized page path. Segments separated by `/`. Only `[a-zA-Z0-9_-]` allowed per segment. Max 5 segments. Cannot start with `api`.",
+              "Normalized page path. Segments separated by `/`. Only `[a-zA-Z0-9_-]` allowed per segment. Max 5 segments. Cannot start with `api`, `assets` or `i18n`; `health` and `mcp` are reserved.",
             example: "my-page",
           },
         ],

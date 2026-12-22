@@ -26,10 +26,12 @@ app.route("/api", api_router);
 app.route("/mcp", mcp_router);
 
 // Static assets from public/assets/
-app.get("/assets/*", (c) => {
+app.get("/assets/*", async (c) => {
   const filename = c.req.path.slice("/assets/".length);
   if (!filename || filename.includes("..")) return c.text("404 — not found", 404);
-  return new Response(Bun.file(`public/assets/${filename}`));
+  const file = Bun.file(`public/assets/${filename}`);
+  if (!(await file.exists())) return c.text("404 — not found", 404);
+  return new Response(file);
 });
 
 // Public serve — must come after /api and /assets
@@ -37,6 +39,9 @@ app.route("/", serve_router);
 
 const server = Bun.serve({
   port: config.port,
+  // Bun drops idle connections after 10s by default, which kills the MCP SSE
+  // stream. Keep this above the SSE ping interval (30s).
+  idleTimeout: 60,
   fetch: app.fetch,
 });
 
