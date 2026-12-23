@@ -5,6 +5,7 @@ import { block_writes_in_demo } from "../middleware/demo.js";
 import { create_storage } from "../storage/index.js";
 import { normalize_path, normalize_publish_path, PathError } from "../utils/path.js";
 import { config } from "../config.js";
+import { ProtectionError, public_meta, resolve_protection, type ProtectionInput } from "../utils/protection.js";
 
 const storage = create_storage();
 
@@ -25,11 +26,7 @@ api_router.get("/config", require_api_key, (c) => {
 api_router.get("/pages", require_api_key, async (c) => {
   const pages = await storage.list();
   return c.json({
-    pages: pages.map((p) => ({
-      path: p.path,
-      url: `${config.public_base_url}/${p.path}`,
-      updated_at: p.updated_at,
-    })),
+    pages: pages.map((p) => ({ ...public_meta(p), url: `${config.public_base_url}/${p.path}` })),
   });
 });
 
@@ -55,13 +52,31 @@ function check_size(html: string): Response | null {
   return null;
 }
 
+/** Stores the page with its resolved password, or returns a 400 for a bad password field. */
+async function publish(c: Context, page_path: string, html: string, input: ProtectionInput): Promise<Response> {
+  let protection;
+  try {
+    protection = await resolve_protection(await storage.stat(page_path), input);
+  } catch (e) {
+    if (e instanceof ProtectionError) return c.json({ success: false, error: e.message }, 400);
+    throw e;
+  }
+  await storage.write(page_path, html, protection);
+  return c.json({
+    success: true,
+    url: `${config.public_base_url}/${page_path}`,
+    path: page_path,
+    password_protected: protection !== null,
+  });
+}
+
 // PUT /api/pages/:path — create or update via JSON body
 api_router.put("/pages/*", async (c) => {
   const result = extract_path(c, normalize_publish_path);
   if (result instanceof Response) return result;
   const { page_path } = result;
 
-  let body: { html?: unknown };
+  let body: { html?: unknown; password?: unknown; password_hash?: unknown };
   try {
     body = await c.req.json();
   } catch {
@@ -75,8 +90,7 @@ api_router.put("/pages/*", async (c) => {
   const size_err = check_size(body.html);
   if (size_err) return size_err;
 
-  await storage.write(page_path, body.html);
-  return c.json({ success: true, url: `${config.public_base_url}/${page_path}`, path: page_path });
+  return publish(c, page_path, body.html, { password: body.password, password_hash: body.password_hash });
 });
 
 // POST /api/pages/:path — create or update via multipart file upload
@@ -105,8 +119,8 @@ api_router.post("/pages/*", async (c) => {
   const size_err = check_size(html);
   if (size_err) return size_err;
 
-  await storage.write(page_path, html);
-  return c.json({ success: true, url: `${config.public_base_url}/${page_path}`, path: page_path });
+  const password = form.get("password");
+  return publish(c, page_path, html, { password: typeof password === "string" ? password : undefined });
 });
 
 // GET /api/pages/:path — metadata
@@ -118,7 +132,7 @@ api_router.get("/pages/*", async (c) => {
   const meta = await storage.stat(page_path);
   if (!meta) return c.json({ success: false, error: "Page not found" }, 404);
 
-  return c.json({ path: meta.path, url: `${config.public_base_url}/${page_path}`, updated_at: meta.updated_at });
+  return c.json({ ...public_meta(meta), url: `${config.public_base_url}/${page_path}` });
 });
 
 // DELETE /api/pages/:path

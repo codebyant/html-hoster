@@ -13,6 +13,9 @@ export const config = {
   swagger_enabled: app_env === "development" || app_env === "demo",
   demo_mode: app_env === "demo",
   api_key: require_env("API_KEY"),
+  // Signs the cookie that remembers an unlocked password-protected page.
+  // Falls back to API_KEY so a basic deploy needs nothing extra.
+  unlock_secret: process.env.PAGE_UNLOCK_SECRET || require_env("API_KEY"),
   public_base_url: (process.env.PUBLIC_BASE_URL ?? "http://localhost:3000").replace(/\/$/, ""),
   port: parseInt(process.env.PORT ?? "3000", 10),
   storage_driver: (process.env.STORAGE_DRIVER ?? "local") as "local" | "s3",

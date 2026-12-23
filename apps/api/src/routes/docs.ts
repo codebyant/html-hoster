@@ -35,6 +35,19 @@ function build_spec() {
               example:
                 "<!DOCTYPE html><html><head><title>My Page</title></head><body><h1>Hello</h1></body></html>",
             },
+            password: {
+              type: "string",
+              nullable: true,
+              description:
+                "Optional password visitors must enter to view the page (4-200 characters). " +
+                "`null` removes it; omitting the field keeps the page's current password.",
+            },
+            password_hash: {
+              type: "string",
+              description:
+                "Optional bcrypt or argon2 hash to use instead of `password`, e.g. when migrating " +
+                "a protected page from another host without knowing its password.",
+            },
           },
         },
         PublishResponse: {
@@ -43,6 +56,7 @@ function build_spec() {
             success: { type: "boolean", example: true },
             url: { type: "string", example: `${base}/my-page` },
             path: { type: "string", example: "my-page" },
+            password_protected: { type: "boolean", example: false },
           },
         },
         MetaResponse: {
@@ -55,6 +69,7 @@ function build_spec() {
               format: "date-time",
               example: "2024-06-25T12:00:00.000Z",
             },
+            password_protected: { type: "boolean", example: false },
           },
         },
         DeleteResponse: {
@@ -189,6 +204,10 @@ function build_spec() {
                       type: "string",
                       format: "binary",
                       description: "HTML file to publish.",
+                    },
+                    password: {
+                      type: "string",
+                      description: "Optional password visitors must enter to view the page.",
                     },
                   },
                 },
