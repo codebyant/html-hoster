@@ -7,6 +7,7 @@ import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { randomUUID } from "node:crypto";
 import { config } from "../config.js";
 import { create_storage } from "../storage/index.js";
+import { public_meta, resolve_protection } from "../utils/protection.js";
 import { normalize_path, normalize_publish_path, PathError } from "../utils/path.js";
 import { require_api_key } from "../middleware/auth.js";
 
@@ -71,6 +72,12 @@ function build_mcp_server(): Server {
                 "Examples: 'my-page', 'landing/client-x'.",
             },
             html: { type: "string", description: "Complete HTML document to publish." },
+            password: {
+              type: ["string", "null"],
+              description:
+                "Optional. Set a password visitors must enter to view the page (4-200 characters). " +
+                "Pass null to remove it. Omit to keep the page's current password.",
+            },
           },
         },
       },
@@ -129,7 +136,7 @@ function build_mcp_server(): Server {
 
     switch (name) {
       case "publish_page": {
-        const { path: raw_path, html } = args as { path: unknown; html: unknown };
+        const { path: raw_path, html, password } = args as { path: unknown; html: unknown; password?: unknown };
         if (typeof html !== "string" || !html.trim()) return err("'html' must be a non-empty string");
         let page_path: string;
         try { page_path = normalize_publish_path(parse_path(raw_path)); }
@@ -138,8 +145,16 @@ function build_mcp_server(): Server {
         if (bytes > config.max_html_bytes) {
           return err(`HTML exceeds the ${(config.max_html_bytes / 1024 / 1024).toFixed(1)} MB limit`);
         }
-        await storage.write(page_path, html);
-        return ok({ success: true, url: `${config.public_base_url}/${page_path}`, path: page_path });
+        let protection;
+        try { protection = await resolve_protection(await storage.stat(page_path), { password }); }
+        catch (e) { return err(e instanceof Error ? e.message : "Invalid password"); }
+        await storage.write(page_path, html, protection);
+        return ok({
+          success: true,
+          url: `${config.public_base_url}/${page_path}`,
+          path: page_path,
+          password_protected: protection !== null,
+        });
       }
 
       case "get_page_meta": {
@@ -148,7 +163,7 @@ function build_mcp_server(): Server {
         catch (e) { return err(e instanceof Error ? e.message : "Invalid path"); }
         const meta = await storage.stat(page_path);
         if (!meta) return err(`Page '${page_path}' not found`);
-        return ok({ ...meta, url: `${config.public_base_url}/${page_path}` });
+        return ok({ ...public_meta(meta), url: `${config.public_base_url}/${page_path}` });
       }
 
       case "delete_page": {
@@ -162,7 +177,7 @@ function build_mcp_server(): Server {
 
       case "list_pages": {
         const pages = await storage.list();
-        return ok(pages.map((p) => ({ ...p, url: `${config.public_base_url}/${p.path}` })));
+        return ok(pages.map((p) => ({ ...public_meta(p), url: `${config.public_base_url}/${p.path}` })));
       }
 
       case "get_server_config": {

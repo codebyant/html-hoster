@@ -6,7 +6,7 @@ import {
   HeadObjectCommand,
   ListObjectsV2Command,
 } from "@aws-sdk/client-s3";
-import type { StorageDriver, PageMeta } from "./types.js";
+import type { StorageDriver, PageMeta, PageProtection } from "./types.js";
 
 interface S3Config {
   endpoint?: string;
@@ -40,8 +40,8 @@ export class S3Storage implements StorageDriver {
     return `meta/${page_path}.json`;
   }
 
-  async write(page_path: string, html: string): Promise<void> {
-    const meta: PageMeta = { path: page_path, updated_at: new Date().toISOString() };
+  async write(page_path: string, html: string, protection: PageProtection | null = null): Promise<void> {
+    const meta: PageMeta = { path: page_path, updated_at: new Date().toISOString(), ...(protection ?? {}) };
     await Promise.all([
       this.client.send(
         new PutObjectCommand({

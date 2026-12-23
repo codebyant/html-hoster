@@ -53,6 +53,23 @@ curl -X PUT http://localhost:3000/api/pages/my-page \
 { "success": true, "url": "https://html.yoursite.com/my-page", "path": "my-page" }
 ```
 
+### Password-protect a page
+
+Add `password` to the publish body. Visitors see a password prompt; once they enter it, a signed cookie keeps the page unlocked for 12 hours.
+
+```bash
+curl -X PUT http://localhost:3000/api/pages/proposal \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"html": "<h1>For your eyes only</h1>", "password": "correct horse"}'
+```
+
+- Republishing without `password` keeps the current password.
+- `"password": null` removes it.
+- `password_hash` (bcrypt or argon2) can be sent instead of `password`, to move a protected page from another host without knowing its password.
+- The multipart upload accepts a `password` field, and the MCP `publish_page` tool a `password` argument.
+- Metadata responses show `password_protected`; the hash is never returned.
+
 ### Upload an HTML file
 
 ```bash
@@ -150,6 +167,7 @@ curl -N -H "Authorization: Bearer $API_KEY" \
 | `LOCAL_STORAGE_DIR` | no | `./data` | Directory for local storage |
 | `DISABLE_LANDING` | no | `false` | Return 404 for `/` instead of the landing page |
 | `ROOT_REDIRECT` | no | — | Redirect `/` to this URL (takes priority over `DISABLE_LANDING`) |
+| `PAGE_UNLOCK_SECRET` | no | `API_KEY` | Secret that signs the unlock cookie of password-protected pages |
 | `MAX_HTML_SIZE_MB` | no | `5` | Max HTML payload in MB |
 | `PORT` | no | `3000` | HTTP port |
 | `S3_BUCKET` | s3 | — | Bucket name (required for s3) |

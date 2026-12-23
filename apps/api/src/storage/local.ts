@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { StorageDriver, PageMeta } from "./types.js";
+import type { StorageDriver, PageMeta, PageProtection } from "./types.js";
 
 export class LocalStorage implements StorageDriver {
   private root: string;
@@ -18,13 +18,13 @@ export class LocalStorage implements StorageDriver {
     return path.join(this.root, "meta", ...page_path.split("/")) + ".json";
   }
 
-  async write(page_path: string, html: string): Promise<void> {
+  async write(page_path: string, html: string, protection: PageProtection | null = null): Promise<void> {
     const hp = this.html_path(page_path);
     const mp = this.meta_path(page_path);
     await fs.mkdir(path.dirname(hp), { recursive: true });
     await fs.mkdir(path.dirname(mp), { recursive: true });
     await fs.writeFile(hp, html, "utf-8");
-    const meta: PageMeta = { path: page_path, updated_at: new Date().toISOString() };
+    const meta: PageMeta = { path: page_path, updated_at: new Date().toISOString(), ...(protection ?? {}) };
     await fs.writeFile(mp, JSON.stringify(meta), "utf-8");
   }
 
