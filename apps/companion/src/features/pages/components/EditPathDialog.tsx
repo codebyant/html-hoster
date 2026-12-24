@@ -5,7 +5,7 @@ import { Dialog } from "../../../shared/ui/Dialog";
 import { Input } from "../../../shared/ui/Input";
 import { Button } from "../../../shared/ui/Button";
 import { useToast } from "../../../shared/ui/Toast";
-import { pathSchema } from "../../../shared/lib/validation";
+import { pathSchema, pathToSegment } from "../../../shared/lib/validation";
 import { renamePage } from "../pages.service";
 import { extractErrorMessage } from "../../../shared/api/errors";
 import type { Page } from "../pages.schema";
@@ -37,7 +37,7 @@ export function EditPathDialog({ page, open, onClose }: Props) {
   });
 
   function handleConfirm() {
-    if (newPath === "/" + page.path) { onClose(); return; }
+    if (pathToSegment(newPath) === page.path) { onClose(); return; }
     const result = pathSchema().safeParse(newPath);
     if (!result.success) {
       setError(result.error.issues[0]?.message ?? t("editPath.invalidPath"));

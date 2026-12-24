@@ -49,6 +49,11 @@ export async function renamePage(
   newPath: string,
   publicUrl: string
 ): Promise<{ url: string; path: string }> {
+  const oldSegment = pathToSegment(oldPath);
+  const newSegment = pathToSegment(newPath);
+  // Same page (e.g. "/foo" and "/foo/"): the final DELETE would remove it.
+  if (newSegment === oldSegment) return { url: publicUrl, path: oldSegment };
+
   // Fetch the HTML from the public URL (no auth)
   const res = await (tauriFetch as typeof fetch)(publicUrl, { method: "GET" });
   if (!res.ok) throw new Error(`Could not fetch existing page HTML (${res.status})`);
@@ -65,13 +70,11 @@ export async function renamePage(
 
   // Upload to new path as JSON
   const api = await getApiClient();
-  const newSegment = pathToSegment(newPath);
   const result = await api
     .put(`pages/${newSegment}`, { json: { html } })
     .json() as { url: string; path: string };
 
   // Delete old path
-  const oldSegment = pathToSegment(oldPath);
   await api.delete(`pages/${oldSegment}`);
 
   return result;
