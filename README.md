@@ -17,13 +17,22 @@ curl -X PUT https://html.yoursite.com/api/pages/hello \
 ## Quick start
 
 ```bash
-cp .env.example .env
-# set API_KEY and PUBLIC_BASE_URL at minimum
-bun install
-bun run dev
+git clone https://github.com/codebyant/html-hoster
+cd html-hoster
+API_KEY=change-me docker compose up -d
 ```
 
-The server starts at `http://localhost:3000`. Swagger UI available at `/api/docs` in `development` and `demo` modes.
+Pages are kept in the `pages` volume. The server starts at `http://localhost:3000`. Swagger UI available at `/api/docs` in `development` and `demo` modes.
+
+### Two servers, same behavior
+
+| | `apps/api-rs` (Rust) | `apps/api` (Bun) |
+|---|---|---|
+| Memory when idle | 3 MB | 55 MB |
+| Peak memory under load | 26 MB | 198 MB |
+| Image | 4 MB compressed, no runtime needed | needs Bun |
+
+Both share the HTTP API, the MCP tools, the environment variables and the storage format, so you can switch in either direction without migrating data. Measured in Docker with 2 CPUs: 50 clients reading a 100 KB page, 20 clients publishing 1 MB pages and 20 clients submitting a page password.
 
 ---
 
@@ -192,17 +201,45 @@ curl -N -H "Authorization: Bearer $API_KEY" \
 
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/html-hoster)
 
-One-click deploy with the button above, or connect the GitHub repo manually. Set the service **Root Directory** to `apps/api` (it holds `railway.toml` and `nixpacks.toml`). Set the required variables in the dashboard:
+One-click deploy with the button above, or connect the GitHub repo manually. Set the service **Root Directory** to `apps/api-rs` for the Rust server, or `apps/api` for the Bun one. Each holds its own `railway.toml`. Set the required variables in the dashboard:
 
 ```
 API_KEY=...
 PUBLIC_BASE_URL=https://your-app.up.railway.app
 APP_ENV=production
-STORAGE_DRIVER=s3   # Railway filesystem is ephemeral — use S3 for persistence
-S3_BUCKET=...
-S3_ACCESS_KEY_ID=...
-S3_SECRET_ACCESS_KEY=...
 ```
+
+Then choose where pages are kept, because the Railway filesystem is ephemeral:
+
+- **Volume:** attach one mounted at `/data` and set `LOCAL_STORAGE_DIR=/data`.
+- **S3:** set `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`.
+
+### Moving from the Bun server to the Rust one
+
+1. Back up the volume or bucket.
+2. Change the Root Directory from `apps/api` to `apps/api-rs`. Remove any custom build or start command from the service settings.
+3. Keep the same variables and the same volume. Pages, passwords and unlocked visitors keep working.
+
+To go back, restore the previous Root Directory.
+
+What is different:
+
+- An invalid `PORT` or `MAX_HTML_SIZE_MB` stops the server at startup with a clear message. `MAX_HTML_SIZE_MB` takes a plain number: `5`, not `5MB`.
+- `.env` files are not read by the server itself. Docker Compose reads them.
+- A page whose metadata file is damaged answers 500 instead of being shown without its password. Publish it again with `password` set (or `null`) to repair it.
+- Storage failures answer 500 instead of 404.
+- Every request is logged with its method, path, status and duration.
+
+### Docker
+
+```bash
+docker build -t html-hoster apps/api-rs
+docker run -d -p 3000:3000 -v html-hoster:/data \
+  -e API_KEY=secret -e PUBLIC_BASE_URL=https://html.yoursite.com \
+  html-hoster
+```
+
+Behind a reverse proxy, make it set `X-Real-IP`. The limit on password attempts uses it to tell visitors apart.
 
 ### Manual (any host with Bun)
 
@@ -215,21 +252,25 @@ S3_BUCKET=my-pages \
 bun run start
 ```
 
-### Local S3 with MinIO
+### Local S3
+
+Any S3-compatible server works. For example, with [RustFS](https://github.com/rustfs/rustfs):
 
 ```bash
-docker run -p 9000:9000 -p 9001:9001 \
-  -e MINIO_ROOT_USER=minioadmin \
-  -e MINIO_ROOT_PASSWORD=minioadmin \
-  minio/minio server /data --console-address ":9001"
+docker run -p 9000:9000 \
+  -e RUSTFS_ACCESS_KEY=localadmin \
+  -e RUSTFS_SECRET_KEY=localadmin \
+  rustfs/rustfs
 ```
+
+Create the bucket, then set:
 
 ```env
 STORAGE_DRIVER=s3
 S3_ENDPOINT=http://localhost:9000
 S3_BUCKET=html-pages
-S3_ACCESS_KEY_ID=minioadmin
-S3_SECRET_ACCESS_KEY=minioadmin
+S3_ACCESS_KEY_ID=localadmin
+S3_SECRET_ACCESS_KEY=localadmin
 ```
 
 ---
@@ -242,16 +283,43 @@ Contributions are welcome. The project is intentionally small — keep that in m
 
 ```bash
 git clone https://github.com/codebyant/html-hoster
+
+# Rust server
+cd html-hoster/apps/api-rs
+API_KEY=dev APP_ENV=development cargo run
+cargo test
+
+# Bun server
 cd html-hoster/apps/api
 bun install
 cp .env.example .env
 bun run dev
 ```
 
+A change to the HTTP or MCP behavior must reach both servers. The parity suite sends the same requests to each and compares the answers:
+
+```bash
+cd apps/api-rs
+cargo build && bun parity/run.ts
+```
+
 ### Project structure
 
 ```
-apps/api/             # the hosting API (this README)
+apps/api-rs/          # the hosting API in Rust
+  src/
+    main.rs           # startup and graceful shutdown
+    app.rs            # shared state, router, health check
+    config.rs         # env vars, typed config
+    path.rs           # path validation (PagePath)
+    pages.rs          # publishing rules shared by REST and MCP
+    protection.rs     # password hashing, unlock cookie, attempt limit
+    prompt.rs         # password form
+    routes/           # api, docs, mcp, public
+    storage/          # local, s3
+  public/             # copy of apps/api/public
+  parity/run.ts       # compares this server with apps/api
+apps/api/             # the hosting API in Bun
   src/
     index.ts          # app entry point, route mounting
     config.ts         # env vars, typed config object
@@ -280,7 +348,7 @@ apps/companion/       # desktop companion app (Tauri)
 
 ### Adding a translation
 
-1. Copy `apps/api/public/i18n/en.json` → `apps/api/public/i18n/{lang}.json`
+1. Copy `apps/api/public/i18n/en.json` → `apps/api/public/i18n/{lang}.json`, and add the same file to `apps/api-rs/public/i18n/`
 2. Translate all values (keep keys and `_meta.lang` / `_meta.flag` correct)
 3. Set `_meta.contributor` to your GitHub username
 4. Open a PR — the language switcher picks it up automatically
@@ -289,8 +357,8 @@ apps/companion/       # desktop companion app (Tauri)
 
 - Keep changes minimal and focused — one thing per PR
 - No new dependencies without discussion
-- TypeScript strict mode is on — no `any`
-- New routes go through `normalize_path` for anything user-supplied
+- TypeScript strict mode is on — no `any`. Rust must pass `cargo fmt --check` and `cargo clippy -- -D warnings`
+- New routes go through `normalize_path` (or `PagePath` in Rust) for anything user-supplied
 - Test the three modes (`development`, `demo`, `production`) if touching startup or middleware
 
 ---
