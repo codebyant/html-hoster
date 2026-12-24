@@ -638,79 +638,6 @@
       .comp-mock { order: -1; }
     }
 
-    /* ── PAGE HOSTER (SAAS) ── */
-    .ph-section { padding: 120px 24px; position: relative; overflow: hidden; }
-    .ph-shell {
-      position: relative; max-width: 1300px; margin: 0 auto;
-      border: 1px solid var(--border-h); border-radius: 16px;
-      /* background:
-        radial-gradient(120% 120% at 100% 0%, oklch(0.57 0.1998 285.02 / 0.18) 0%, transparent 55%),
-        radial-gradient(110% 110% at 0% 100%, oklch(0.72 0.16 300 / 0.12) 0%, transparent 50%),
-        linear-gradient(180deg, rgba(255,255,255,0.04) 0%, rgba(255,255,255,0.015) 100%); */
-      background: #111111;
-      box-shadow: 0 40px 100px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.06);
-      padding: 56px; overflow: hidden;
-    }
-    .ph-shell::before {
-      content: ''; position: absolute; inset: 0; pointer-events: none;
-      background-size: 32px 32px; mask-image: radial-gradient(80% 80% at 50% 0%, #000 0%, transparent 75%);
-      -webkit-mask-image: radial-gradient(80% 80% at 50% 0%, #000 0%, transparent 75%);
-    }
-    .ph-head { position: relative; max-width: 720px; }
-    .ph-badge {
-      display: inline-flex; align-items: center; gap: 8px;
-      padding: 6px 14px; border-radius: 999px; margin-bottom: 22px;
-      border: 1px solid oklch(0.57 0.1998 285.02 / 0.4);
-      background: oklch(0.57 0.1998 285.02 / 0.12);
-      font-size: 12px; font-weight: 600; letter-spacing: 0.04em; color: #cbb6ff;
-    }
-    .ph-badge-dot {
-      width: 6px; height: 6px; border-radius: 50%; background: var(--primary);
-      box-shadow: 0 0 10px var(--primary); animation: chat-pulse 2s infinite;
-    }
-    .ph-title {
-      font-size: clamp(28px, 4vw, 42px); font-weight: 800; letter-spacing: -0.03em;
-      line-height: 1.12; margin-bottom: 16px; color: var(--fg); text-wrap: balance;
-    }
-    .ph-sub { font-size: clamp(15px, 2vw, 17px); color: var(--fg-sub); line-height: 1.6; }
-    .ph-grid {
-      position: relative; display: grid; grid-template-columns: repeat(3, 1fr);
-      gap: 12px; margin: 40px 0 36px;
-    }
-    .ph-card {
-      padding: 20px; border-radius: 14px;
-      border: 1px solid var(--border); background: rgba(255,255,255,0.025);
-      transition: border-color .2s, background .2s, transform .2s;
-    }
-    .ph-card:hover { border-color: var(--border-h); background: rgba(255,255,255,0.05); transform: translateY(-2px); }
-    .ph-card-icon {
-      width: 34px; height: 34px; border-radius: 9px; margin-bottom: 12px; color: #cbb6ff;
-      display: flex; align-items: center; justify-content: center;
-      background: oklch(0.57 0.1998 285.02 / 0.1); border: 1px solid oklch(0.57 0.1998 285.02 / 0.22);
-    }
-    .ph-card-icon svg { width: 16px; height: 16px; stroke-width: 1.8; }
-    .ph-card h4 { font-size: 14.5px; font-weight: 600; margin-bottom: 6px; letter-spacing: -0.01em; }
-    .ph-card p { font-size: 13px; color: var(--fg-muted); line-height: 1.55; }
-    .ph-card.ph-more {
-      display: flex; align-items: center; justify-content: center; text-align: center;
-      color: var(--fg-sub); font-size: 14px; font-weight: 500;
-      background: transparent; border-style: dashed;
-    }
-    .ph-actions { position: relative; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-    .ph-note { position: relative; margin-top: 18px; font-size: 12.5px; color: var(--fg-muted); }
-    .btn-ph {
-      background: linear-gradient(135deg, var(--primary) 0%, #7c65fc 100%);
-      color: #fff; padding: 12px 24px; font-size: 14.5px; font-weight: 600;
-      box-shadow: 0 8px 24px oklch(0.57 0.1998 285.02 / 0.4);
-    }
-    .btn-ph:hover { filter: brightness(1.08); transform: translateY(-1px); box-shadow: 0 12px 32px oklch(0.57 0.1998 285.02 / 0.55); }
-    .nav-link.nav-link-ph { color: #cbb6ff; font-weight: 600; }
-    .nav-link.nav-link-ph:hover { color: #fff; background: oklch(0.57 0.1998 285.02 / 0.15); }
-    @media (max-width: 820px) {
-      .ph-shell { padding: 36px 24px; }
-      .ph-grid { grid-template-columns: 1fr; }
-    }
-
     /* ── FOOTER ── */
     footer { border-top: 1px solid var(--border); padding: 32px 24px; background: #111111; }
     .footer-inner {
@@ -769,7 +696,6 @@
       <a href="#api" class="nav-link" data-i18n="nav_api">API</a>
       <a href="#mcp" class="nav-link" data-i18n="nav_mcp">MCP</a>
       <a href="#companion" class="nav-link" data-i18n="nav_companion">App</a>
-      <a href="#page-hoster" class="nav-link nav-link-ph" data-i18n="nav_saas">Page Hoster</a>
       <a href="./api/docs" class="btn btn-outline btn-sm" data-i18n="nav_swagger">Swagger</a>
       <a href="https://github.com/codebyant/html-hoster" target="_blank" rel="noopener" class="btn btn-primary btn-sm">
         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.374 0 0 5.373 0 12c0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23A11.509 11.509 0 0112 5.803c1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576C20.566 21.797 24 17.3 24 12c0-6.627-5.373-12-12-12z"/></svg>
@@ -1213,58 +1139,6 @@ curl -X DELETE https://html.seusite.com/api/pages/<span class="t-green">my-page<
 </section>
 
 <hr class="sep" />
-
-<!-- PAGE HOSTER (SAAS) -->
-<section class="ph-section" id="page-hoster">
-  <div class="ph-shell fade-in">
-    <div class="ph-head">
-      <h2 class="ph-title" data-i18n="ph_title">Sem infra. Sem hospedagem. Sem dor de cabeça.</h2>
-      <p class="ph-sub" data-i18n="ph_sub">Page Hoster é o html-hoster como serviço (SaaS). Crie a conta e comece a usar — sem deploy, sem servidor. Assine o plano pago quando quiser mais benefícios.</p>
-    </div>
-
-    <div class="ph-grid">
-      <div class="ph-card">
-        <div class="ph-card-icon"><i aria-hidden="true" data-lucide="history"></i></div>
-        <h4 data-i18n="ph_f1_title">Versionamento de páginas</h4>
-        <p data-i18n="ph_f1_body">Deixe sua IA trabalhar nas suas páginas sem preocupação. Sempre dá para desfazer depois.</p>
-      </div>
-      <div class="ph-card">
-        <div class="ph-card-icon"><i aria-hidden="true" data-lucide="users"></i></div>
-        <h4 data-i18n="ph_f2_title">Acesso organizacional</h4>
-        <p data-i18n="ph_f2_body">Crie organizações e convide usuários. Plano único, usuários ilimitados.</p>
-      </div>
-      <div class="ph-card">
-        <div class="ph-card-icon"><i aria-hidden="true" data-lucide="lock"></i></div>
-        <h4 data-i18n="ph_f3_title">Proteção por senha</h4>
-        <p data-i18n="ph_f3_body">Proteja páginas privadas com senha e controle quem acessa.</p>
-      </div>
-      <div class="ph-card">
-        <div class="ph-card-icon"><i aria-hidden="true" data-lucide="message-square"></i></div>
-        <h4 data-i18n="ph_f4_title">Conector nativo com ChatGPT</h4>
-        <p data-i18n="ph_f4_body">Integração nativa com ChatGPT web, Codex e mobile.</p>
-      </div>
-      <div class="ph-card">
-        <div class="ph-card-icon"><i aria-hidden="true" data-lucide="sparkles"></i></div>
-        <h4 data-i18n="ph_f5_title">Integração nativa com Claude</h4>
-        <p data-i18n="ph_f5_body">Funciona com Claude web, Claude Code e mobile.</p>
-      </div>
-      <div class="ph-card">
-        <div class="ph-card-icon"><i aria-hidden="true" data-lucide="bar-chart-3"></i></div>
-        <h4 data-i18n="ph_f6_title">Métricas de acesso</h4>
-        <p data-i18n="ph_f6_body">Saiba quantas vezes cada página foi visualizada.</p>
-      </div>
-    </div>
-
-    <div class="ph-actions">
-      <a href="https://page-hoster.com" target="_blank" rel="noopener" class="btn btn-ph">
-        <span data-i18n="ph_cta_primary">Criar conta grátis</span>
-        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-      </a>
-      <span style="font-size:13px;color:var(--fg-sub)" data-i18n="ph_more">E mais funcionalidades…</span>
-    </div>
-    <p class="ph-note" data-i18n="ph_note">Prefere hospedar você mesmo? O html-hoster continua open source e gratuito.</p>
-  </div>
-</section>
 
 <!-- CTA -->
 <section class="cta-section">
