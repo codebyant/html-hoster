@@ -227,7 +227,8 @@ What is different:
 - An invalid `PORT` or `MAX_HTML_SIZE_MB` stops the server at startup with a clear message. `MAX_HTML_SIZE_MB` takes a plain number: `5`, not `5MB`.
 - `.env` files are not read by the server itself. Docker Compose reads them.
 - A page whose metadata file is damaged answers 500 instead of being shown without its password. Publish it again with `password` set (or `null`) to repair it.
-- Storage failures answer 500 instead of 404.
+- Storage failures answer 500 instead of 404, with the likely reason (full, access denied, bucket not found, unavailable). The log has the full detail.
+- The storage is checked at startup. A problem is logged, and the server keeps running.
 - Every request is logged with its method, path, status and duration.
 
 ### Docker

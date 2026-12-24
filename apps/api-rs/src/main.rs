@@ -34,11 +34,15 @@ async fn run() -> Result<(), Box<dyn Error>> {
     let storage = format!("{:?}", config.storage);
 
     let (stop, stopping) = watch::channel(false);
-    let app = router(AppState::new(config, stopping.clone())?);
-    let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await?;
+    let state = AppState::new(config, stopping.clone())?;
+    let app = router(state.clone());
+    let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
+        .await
+        .map_err(|err| format!("Cannot listen on port {port}: {err}"))?;
     tracing::info!("html-hoster listening on http://localhost:{port}");
     tracing::info!("Mode: {mode}");
     tracing::info!("Storage: {storage}");
+    tokio::spawn(async move { state.check_storage().await });
 
     tokio::spawn(async move {
         shutdown_signal().await;

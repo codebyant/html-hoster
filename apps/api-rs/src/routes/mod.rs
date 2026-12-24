@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use crate::app::AppState;
 
 /// Same bytes and content type as the Bun server.
-fn text(status: StatusCode, body: &'static str) -> Response {
+pub fn text(status: StatusCode, body: &'static str) -> Response {
     (status, [(header::CONTENT_TYPE, "text/plain; charset=UTF-8")], body).into_response()
 }
 

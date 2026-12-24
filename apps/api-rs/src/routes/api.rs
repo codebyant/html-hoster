@@ -29,11 +29,9 @@ impl IntoResponse for PageError {
         let status = match &self {
             Self::Invalid(_) => StatusCode::BAD_REQUEST,
             Self::TooLarge { .. } => StatusCode::PAYLOAD_TOO_LARGE,
-            Self::Storage(err) => {
-                tracing::error!("{err}");
-                StatusCode::INTERNAL_SERVER_ERROR
-            }
+            Self::Storage(_) | Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
+        self.log();
         failure(status, &self.to_string())
     }
 }

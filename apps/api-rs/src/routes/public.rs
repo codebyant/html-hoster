@@ -1,6 +1,7 @@
 //! Public pages, the password prompt, the landing page and static files.
 
 use std::{
+    io::ErrorKind,
     net::SocketAddr,
     path::{Component, Path, PathBuf},
     time::Instant,
@@ -58,7 +59,10 @@ async fn landing(State(state): State<AppState>) -> Response {
     }
     match tokio::fs::read(state.config.public_dir.join("index.html")).await {
         Ok(html) => ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], html).into_response(),
-        Err(_) => text(StatusCode::OK, "html-hoster"),
+        Err(err) => {
+            tracing::warn!("Cannot read the landing page: {err}");
+            text(StatusCode::OK, "html-hoster")
+        }
     }
 }
 
@@ -67,9 +71,14 @@ fn file_not_found() -> Response {
 }
 
 async fn static_file(file: PathBuf, content_type: &'static str) -> Response {
-    match tokio::fs::read(file).await {
+    match tokio::fs::read(&file).await {
         Ok(bytes) => ([(header::CONTENT_TYPE, content_type)], bytes).into_response(),
-        Err(_) => file_not_found(),
+        Err(err) => {
+            if err.kind() != ErrorKind::NotFound {
+                tracing::warn!("Cannot read {}: {err}", file.display());
+            }
+            file_not_found()
+        }
     }
 }
 
@@ -136,7 +145,7 @@ pub async fn serve(State(state): State<AppState>, request: Request) -> Response 
     };
     serve_page(&state, &path, request).await.unwrap_or_else(|err| {
         // Fails closed: a page whose protection is unknown is never shown.
-        tracing::error!("Cannot serve /{path}: {err}");
+        tracing::error!("{err}");
         text(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")
     })
 }

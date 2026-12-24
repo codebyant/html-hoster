@@ -6,6 +6,7 @@
 use std::{
     collections::HashMap,
     convert::Infallible,
+    panic::AssertUnwindSafe,
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
@@ -22,10 +23,11 @@ use axum::{
     },
     routing::{get, post},
 };
-use futures_util::{Stream, stream};
+use futures_util::{FutureExt, Stream, stream};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
+use tracing::{Instrument, Span};
 use uuid::Uuid;
 
 use super::{api::password_change, public::serve, require_api_key};
@@ -142,12 +144,20 @@ async fn receive(
     };
 
     // The answer travels through the SSE stream, so this request ends right away.
-    tokio::spawn(async move {
-        if let Some(answer) = handle_message(&state, message).await {
-            // An error only means that the client is gone.
-            let _ = sender.send(answer).await;
+    let answer = async move {
+        let id = message.get("id").cloned();
+        // Without an answer the client would wait forever, even after a bug.
+        let answer = AssertUnwindSafe(handle_message(&state, message)).catch_unwind().await;
+        let answer = answer
+            .unwrap_or_else(|_| id.map(|id| rpc_error(&id, INTERNAL_ERROR, "Internal error")));
+        if let Some(answer) = answer
+            && sender.send(answer).await.is_err()
+        {
+            tracing::warn!("The MCP client left before its answer was ready");
         }
-    });
+    };
+    // The span keeps the method and path in whatever this task logs.
+    tokio::spawn(answer.instrument(Span::current()));
     StatusCode::ACCEPTED.into_response()
 }
 
@@ -171,10 +181,12 @@ async fn handle_message(state: &AppState, mut message: Value) -> Option<Value> {
     };
     Some(match result {
         Ok(result) => json!({ "result": result, "jsonrpc": "2.0", "id": id }),
-        Err((code, message)) => {
-            json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
-        }
+        Err((code, message)) => rpc_error(&id, code, message),
     })
+}
+
+fn rpc_error(id: &Value, code: i32, message: &str) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
 }
 
 type RpcResult = Result<Value, (i32, &'static str)>;
@@ -216,13 +228,10 @@ fn pretty(data: &impl Serialize) -> Result<String, String> {
 }
 
 fn describe(err: PageError) -> String {
+    err.log();
     match err {
         PageError::TooLarge { limit_mb } => format!("HTML exceeds the {limit_mb:.1} MB limit"),
-        PageError::Storage(ref cause) => {
-            tracing::error!("{cause}");
-            err.to_string()
-        }
-        PageError::Invalid(message) => message,
+        err => err.to_string(),
     }
 }
 

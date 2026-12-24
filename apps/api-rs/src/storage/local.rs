@@ -7,7 +7,7 @@ use std::{
 use tokio::task::spawn_blocking;
 use uuid::Uuid;
 
-use super::{PageMeta, StorageError, parse_meta};
+use super::{Cause, PageMeta, StorageError, parse_meta};
 use crate::path::PagePath;
 
 #[derive(Clone)]
@@ -18,9 +18,18 @@ pub struct LocalStorage {
     write_lock: Arc<Mutex<()>>,
 }
 
-impl From<io::Error> for StorageError {
-    fn from(err: io::Error) -> Self {
-        Self::Backend(err.to_string())
+/// Adds the file and the likely cause to a bare `io::Error`.
+fn failed(file: &Path) -> impl Fn(io::Error) -> StorageError {
+    move |err| StorageError::Failed {
+        cause: match err.kind() {
+            io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => Cause::Full,
+            io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
+                Cause::AccessDenied
+            }
+            _ => Cause::Other,
+        },
+        target: file.display().to_string(),
+        detail: err.to_string(),
     }
 }
 
@@ -46,7 +55,19 @@ impl LocalStorage {
         let storage = self.clone();
         spawn_blocking(move || job(storage))
             .await
-            .map_err(|err| StorageError::Backend(err.to_string()))?
+            .map_err(|err| StorageError::other("background task", &err))?
+    }
+
+    pub async fn check(&self) -> Result<(), StorageError> {
+        self.run(|storage| {
+            for dir in [&storage.pages, &storage.meta] {
+                let probe = dir.join(format!(".{}.tmp", Uuid::new_v4()));
+                write_atomic(&probe, b"")?;
+                remove_optional(&probe)?;
+            }
+            Ok(())
+        })
+        .await
     }
 
     pub async fn write(
@@ -58,7 +79,7 @@ impl LocalStorage {
         let (html_file, meta_file) = (self.html_file(path), self.meta_file(path));
         self.run(move |storage| {
             let json =
-                serde_json::to_vec(&meta).map_err(|err| StorageError::Backend(err.to_string()))?;
+                serde_json::to_vec(&meta).map_err(|err| StorageError::other("metadata", &err))?;
             let _guard = storage.write_lock.lock().unwrap_or_else(PoisonError::into_inner);
             // The order matters: new HTML must never be visible without its password,
             // and old HTML must not lose its password before it is replaced.
@@ -81,7 +102,10 @@ impl LocalStorage {
 
     pub async fn stat(&self, path: &PagePath) -> Result<Option<PageMeta>, StorageError> {
         let file = self.meta_file(path);
-        self.run(move |_| read_optional(&file)?.map(|bytes| parse_meta(&bytes)).transpose()).await
+        self.run(move |_| {
+            read_optional(&file)?.map(|bytes| parse_meta(file.display(), &bytes)).transpose()
+        })
+        .await
     }
 
     pub async fn remove(&self, path: &PagePath) -> Result<bool, StorageError> {
@@ -109,15 +133,15 @@ impl LocalStorage {
 }
 
 /// Writes to a temporary file and renames it, so readers never see half a file.
-fn write_atomic(target: &Path, content: &[u8]) -> io::Result<()> {
-    let dir = target.parent().ok_or(io::ErrorKind::InvalidInput)?;
-    fs::create_dir_all(dir)?;
+fn write_atomic(target: &Path, content: &[u8]) -> Result<(), StorageError> {
+    let dir = target.parent().unwrap_or(Path::new("."));
+    fs::create_dir_all(dir).map_err(failed(dir))?;
     let temp = dir.join(format!(".{}.tmp", Uuid::new_v4()));
     let result = fs::write(&temp, content).and_then(|()| fs::rename(&temp, target));
     if result.is_err() {
         let _ = fs::remove_file(&temp);
     }
-    result
+    result.map_err(failed(target))
 }
 
 fn is_missing(err: &io::Error) -> bool {
@@ -131,7 +155,7 @@ fn read_optional(file: &Path) -> Result<Option<Vec<u8>>, StorageError> {
     match fs::read(file) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(err) if is_missing(&err) => Ok(None),
-        Err(err) => Err(err.into()),
+        Err(err) => Err(failed(file)(err)),
     }
 }
 
@@ -139,7 +163,7 @@ fn remove_optional(file: &Path) -> Result<bool, StorageError> {
     match fs::remove_file(file) {
         Ok(()) => Ok(true),
         Err(err) if is_missing(&err) => Ok(false),
-        Err(err) => Err(err.into()),
+        Err(err) => Err(failed(file)(err)),
     }
 }
 
@@ -147,19 +171,41 @@ fn walk(dir: &Path, pages: &mut Vec<PageMeta>) -> Result<(), StorageError> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(err) if is_missing(&err) => return Ok(()),
-        Err(err) => return Err(err.into()),
+        Err(err) => return Err(failed(dir)(err)),
     };
     for entry in entries {
-        let entry = entry?;
+        let entry = entry.map_err(failed(dir))?;
         let file = entry.path();
-        if entry.file_type()?.is_dir() {
+        if entry.file_type().map_err(failed(&file))?.is_dir() {
             walk(&file, pages)?;
         } else if file.extension().is_some_and(|ext| ext == "json") {
-            match read_optional(&file).and_then(|bytes| bytes.map(|b| parse_meta(&b)).transpose()) {
+            match read_optional(&file)
+                .and_then(|bytes| bytes.map(|b| parse_meta(file.display(), &b)).transpose())
+            {
                 Ok(meta) => pages.extend(meta),
-                Err(err) => tracing::warn!("Skipping {}: {err}", file.display()),
+                Err(err) => tracing::warn!("Page left out of the list: {err}"),
             }
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn io_errors_keep_the_file_in_the_log_but_not_in_the_answer() {
+        for (kind, message) in [
+            (io::ErrorKind::StorageFull, "Storage is full"),
+            (io::ErrorKind::PermissionDenied, "Storage denied access"),
+            (io::ErrorKind::ReadOnlyFilesystem, "Storage denied access"),
+            (io::ErrorKind::Other, "Storage failure"),
+        ] {
+            let err = failed(Path::new("/data/pages/x.html"))(kind.into());
+            assert!(err.public_message().starts_with(message));
+            assert!(!err.public_message().contains("/data"));
+            assert!(err.to_string().contains("/data/pages/x.html"));
+        }
+    }
 }

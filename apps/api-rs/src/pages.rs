@@ -15,8 +15,12 @@ use crate::{
 #[derive(Debug)]
 pub enum PageError {
     Invalid(String),
-    TooLarge { limit_mb: f64 },
+    TooLarge {
+        limit_mb: f64,
+    },
     Storage(StorageError),
+    /// A bug or a crashed task. The detail goes to the log, not to the client.
+    Internal(String),
 }
 
 impl From<PathError> for PageError {
@@ -36,12 +40,19 @@ impl fmt::Display for PageError {
         match self {
             Self::Invalid(message) => f.write_str(message),
             Self::TooLarge { limit_mb } => write!(f, "HTML exceeds size limit of {limit_mb:.1} MB"),
-            Self::Storage(StorageError::CorruptMeta(_)) => write!(
-                f,
-                "Page metadata is unreadable. Publish again with 'password' set (or null) to repair it"
-            ),
-            // The detail goes to the log, not to the client.
-            Self::Storage(StorageError::Backend(_)) => f.write_str("Storage failure"),
+            Self::Storage(err) => f.write_str(err.public_message()),
+            Self::Internal(_) => f.write_str("Internal server error"),
+        }
+    }
+}
+
+impl PageError {
+    /// Client mistakes are not logged; server problems are, with every detail.
+    pub fn log(&self) {
+        match self {
+            Self::Invalid(_) | Self::TooLarge { .. } => {}
+            Self::Storage(err) => tracing::error!("{err}"),
+            Self::Internal(detail) => tracing::error!("Internal error: {detail}"),
         }
     }
 }
@@ -110,7 +121,7 @@ impl AppState {
             PasswordChange::Remove => None,
             PasswordChange::SetHash(hash) => Some((hash, now_iso())),
             PasswordChange::Set(password) => {
-                let hash = self.hasher.hash(password).await.map_err(StorageError::Backend)?;
+                let hash = self.hasher.hash(password).await.map_err(PageError::Internal)?;
                 Some((hash, now_iso()))
             }
             // Updating the HTML never unlocks a page. Unreadable metadata is an error here.

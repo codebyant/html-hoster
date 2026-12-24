@@ -1,11 +1,11 @@
 //! Shared state and the full router.
 
-use std::{sync::Arc, time::Instant};
+use std::{any::Any, sync::Arc, time::Instant};
 
 use axum::{
     Json, Router,
     extract::{Request, State},
-    http::{HeaderName, HeaderValue, header},
+    http::{HeaderName, HeaderValue, StatusCode, header},
     middleware::map_response,
     response::Response,
     routing::get,
@@ -13,6 +13,7 @@ use axum::{
 use serde::Serialize;
 use tokio::sync::watch;
 use tower_http::{
+    catch_panic::CatchPanicLayer,
     set_header::SetResponseHeaderLayer,
     trace::{DefaultOnResponse, TraceLayer},
 };
@@ -21,7 +22,7 @@ use tracing::Level;
 use crate::{
     config::{AppEnv, Config},
     protection::{Hasher, Throttle},
-    routes::{api, docs, mcp, public},
+    routes::{api, docs, mcp, public, text},
     storage::{Storage, StorageError},
 };
 
@@ -51,6 +52,15 @@ impl AppState {
         })
     }
 
+    /// Logs a storage problem at startup. The server keeps running, because the cause
+    /// may be temporary and `/health` must still answer.
+    pub async fn check_storage(&self) {
+        match self.storage.check().await {
+            Ok(()) => tracing::info!("Storage check passed"),
+            Err(err) => tracing::error!("Pages cannot be stored. {}: {err}", err.public_message()),
+        }
+    }
+
     /// JSON can escape one byte of HTML as six, plus some room for the other fields.
     /// Never above the 128 MB that Bun allows by default.
     pub(crate) fn max_body_bytes(&self) -> usize {
@@ -72,6 +82,9 @@ pub fn router(state: AppState) -> Router {
     // axum adds `Allow` outside the layers of `routes`, so wrap the whole router instead.
     Router::new()
         .fallback_service(routes)
+        .layer(CatchPanicLayer::custom(|_: Box<dyn Any + Send>| {
+            text(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")
+        }))
         .layer(map_response(drop_allow_header))
         .layer(SetResponseHeaderLayer::overriding(
             HeaderName::from_static("x-powered-by"),
@@ -84,7 +97,9 @@ pub fn router(state: AppState) -> Router {
                     let path = request.uri().path();
                     tracing::info_span!("request", method = %request.method(), path)
                 })
-                .on_response(DefaultOnResponse::new().level(Level::INFO)),
+                .on_response(DefaultOnResponse::new().level(Level::INFO))
+                // Handlers already log the reason of a failure.
+                .on_failure(()),
         )
 }
 

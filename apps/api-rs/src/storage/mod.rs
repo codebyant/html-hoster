@@ -4,7 +4,7 @@
 mod local;
 mod s3;
 
-use std::fmt;
+use std::{error::Error, fmt};
 
 use serde::{Deserialize, Serialize};
 use time::{OffsetDateTime, macros::format_description};
@@ -32,23 +32,84 @@ impl PageMeta {
     }
 }
 
+/// Why the storage failed, as far as the person publishing can act on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cause {
+    Full,
+    AccessDenied,
+    BucketNotFound,
+    Unavailable,
+    Other,
+}
+
 #[derive(Debug)]
 pub enum StorageError {
     /// The metadata exists but cannot be parsed, so the page may be protected.
-    CorruptMeta(String),
-    Backend(String),
+    CorruptMeta {
+        target: String,
+        detail: String,
+    },
+    Failed {
+        cause: Cause,
+        target: String,
+        detail: String,
+    },
 }
 
-impl fmt::Display for StorageError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl StorageError {
+    fn other(target: impl fmt::Display, err: &dyn Error) -> Self {
+        Self::Failed { cause: Cause::Other, target: target.to_string(), detail: error_chain(err) }
+    }
+
+    /// Safe to send to clients: no file names, bucket names or addresses.
+    pub fn public_message(&self) -> &'static str {
         match self {
-            Self::CorruptMeta(detail) => write!(f, "corrupt page metadata: {detail}"),
-            Self::Backend(detail) => write!(f, "storage failure: {detail}"),
+            Self::CorruptMeta { .. } => {
+                "Page metadata is unreadable. Publish again with 'password' set (or null) to repair it"
+            }
+            Self::Failed { cause, .. } => match cause {
+                Cause::Full => "Storage is full",
+                Cause::AccessDenied => {
+                    "Storage denied access. Check the server's folder permissions or S3 credentials"
+                }
+                Cause::BucketNotFound => "Storage bucket was not found. Check S3_BUCKET",
+                Cause::Unavailable => "Storage is unavailable. Try again in a moment",
+                Cause::Other => "Storage failure. See the server log for details",
+            },
         }
     }
 }
 
-impl std::error::Error for StorageError {}
+/// The full detail, for the log.
+impl fmt::Display for StorageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::CorruptMeta { target, detail } => {
+                write!(f, "unreadable metadata in {target}: {detail}")
+            }
+            Self::Failed { cause, target, detail } => {
+                write!(f, "storage failure ({cause:?}) on {target}: {detail}")
+            }
+        }
+    }
+}
+
+impl Error for StorageError {}
+
+/// Libraries often keep the real reason in `source()`, behind a generic message.
+fn error_chain(err: &dyn Error) -> String {
+    let mut text = err.to_string();
+    let mut next = err.source();
+    while let Some(source) = next {
+        let message = source.to_string();
+        if !text.contains(&message) {
+            text = format!("{text}: {message}");
+        }
+        next = source.source();
+    }
+    // One log line per error: S3 answers with multi-line XML.
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
 
 pub enum Storage {
     /// Reads find nothing and writes are discarded.
@@ -104,6 +165,16 @@ impl Storage {
         }
     }
 
+    /// Finds a wrong folder, permission, bucket or key at startup instead of at the
+    /// first publish.
+    pub async fn check(&self) -> Result<(), StorageError> {
+        match self {
+            Self::Demo => Ok(()),
+            Self::Local(storage) => storage.check().await,
+            Self::S3(storage) => storage.check().await,
+        }
+    }
+
     /// Unreadable entries are logged and skipped.
     pub async fn list(&self) -> Result<Vec<PageMeta>, StorageError> {
         match self {
@@ -114,8 +185,11 @@ impl Storage {
     }
 }
 
-fn parse_meta(bytes: &[u8]) -> Result<PageMeta, StorageError> {
-    serde_json::from_slice(bytes).map_err(|err| StorageError::CorruptMeta(err.to_string()))
+fn parse_meta(target: impl fmt::Display, bytes: &[u8]) -> Result<PageMeta, StorageError> {
+    serde_json::from_slice(bytes).map_err(|err| StorageError::CorruptMeta {
+        target: target.to_string(),
+        detail: err.to_string(),
+    })
 }
 
 /// Same text as JavaScript's `new Date().toISOString()`.

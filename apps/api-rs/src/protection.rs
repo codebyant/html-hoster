@@ -104,19 +104,27 @@ impl Hasher {
         }
         let hash = hash.to_owned();
         let result = if hash.starts_with("$argon2") {
-            run_limited(&self.argon2, move || {
-                PasswordHash::new(&hash).is_ok_and(|parsed| {
-                    Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok()
-                })
-            })
-            .await
+            run_limited(&self.argon2, move || verify_argon2(&password, &hash)).await
         } else {
             run_limited(&self.bcrypt, move || {
-                bcrypt::verify(bcrypt_input(&password), &hash).unwrap_or(false)
+                bcrypt::verify(bcrypt_input(&password), &hash).map_err(|err| err.to_string())
             })
             .await
         };
-        result.unwrap_or(false)
+        result.and_then(|outcome| outcome).unwrap_or_else(|err| {
+            // To the visitor this looks like a wrong password, so the owner needs a hint.
+            tracing::error!("Cannot check the page password: {err}");
+            false
+        })
+    }
+}
+
+fn verify_argon2(password: &str, hash: &str) -> Result<bool, String> {
+    let parsed = PasswordHash::new(hash).map_err(|err| err.to_string())?;
+    match Argon2::default().verify_password(password.as_bytes(), &parsed) {
+        Ok(()) => Ok(true),
+        Err(argon2::password_hash::Error::Password) => Ok(false),
+        Err(err) => Err(err.to_string()),
     }
 }
 
