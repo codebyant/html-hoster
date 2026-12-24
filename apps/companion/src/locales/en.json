@@ -99,7 +99,9 @@
     "title": "Edit Route",
     "newPathLabel": "New path",
     "description": "This will fetch the existing HTML from the public URL, create the new path, and delete the old one.",
-    "invalidPath": "Invalid path"
+    "invalidPath": "Invalid path",
+    "passwordProtected": "This page is password-protected and cannot be renamed here. Nothing was changed.",
+    "targetPasswordProtected": "A password-protected page already exists at this path. Nothing was changed."
   },
   "deletePage": {
     "title": "Delete page",

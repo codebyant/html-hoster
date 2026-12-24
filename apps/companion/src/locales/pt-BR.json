@@ -99,7 +99,9 @@
     "title": "Editar Rota",
     "newPathLabel": "Novo caminho",
     "description": "Isso vai buscar o HTML existente da URL pública, criar o novo caminho e excluir o antigo.",
-    "invalidPath": "Caminho inválido"
+    "invalidPath": "Caminho inválido",
+    "passwordProtected": "Esta página é protegida por senha e não pode ser renomeada aqui. Nada foi alterado.",
+    "targetPasswordProtected": "Já existe uma página protegida por senha neste caminho. Nada foi alterado."
   },
   "deletePage": {
     "title": "Excluir página",

@@ -50,7 +50,10 @@ export function apiKeySchema() {
   return z.string().min(1, tr("validation.apiKeyRequired"));
 }
 
-/** Convert user-entered path (/foo/bar) to API URL segment (foo/bar) */
+/**
+ * Convert user-entered path (/foo/bar) to API URL segment (foo/bar).
+ * Drops the trailing slash like the server does, so equal pages compare equal.
+ */
 export function pathToSegment(path: string): string {
-  return path.replace(/^\//, "");
+  return path.replace(/^\/|\/$/g, "");
 }
