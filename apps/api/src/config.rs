@@ -115,7 +115,7 @@ impl Config {
 
         let max_html_mb = match non_empty("MAX_HTML_SIZE_MB") {
             None => 5.0,
-            Some(value) => match value.trim().parse::<f64>() {
+            Some(value) => match leading_number(&value).parse::<f64>() {
                 Ok(mb) if mb.is_finite() && mb > 0.0 => mb,
                 _ => {
                     return Err(ConfigError::Invalid { name: "MAX_HTML_SIZE_MB", value });
@@ -170,6 +170,14 @@ fn storage_config(
     }
     let dir = get("LOCAL_STORAGE_DIR").unwrap_or_else(|| "./data".to_owned());
     Ok(StorageConfig::Local { dir: dir.into() })
+}
+
+/// The number at the start of the text, so that `"5MB"` keeps meaning 5 as it did in the
+/// Bun server.
+fn leading_number(text: &str) -> &str {
+    let text = text.trim();
+    let end = text.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(text.len());
+    &text[..end]
 }
 
 /// Removes one trailing slash, if there is one.
@@ -240,6 +248,14 @@ mod tests {
         for name in ["PORT", "MAX_HTML_SIZE_MB"] {
             let err = load(&[("API_KEY", "k"), (name, "abc")]).err();
             assert_eq!(err, Some(ConfigError::Invalid { name, value: "abc".into() }));
+        }
+    }
+
+    #[test]
+    fn page_size_accepts_a_unit() {
+        for (value, mb) in [("5", 5.0), ("5MB", 5.0), (" 0.5 mb", 0.5)] {
+            let config = load(&[("API_KEY", "k"), ("MAX_HTML_SIZE_MB", value)]).unwrap();
+            assert_eq!(config.max_html_bytes, mb * 1024.0 * 1024.0);
         }
     }
 

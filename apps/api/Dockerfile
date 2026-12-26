@@ -18,8 +18,10 @@ RUN touch src/main.rs src/lib.rs && cargo build --release --locked
 
 # Static binary + CA certificates. No shell, no package manager.
 FROM gcr.io/distroless/static-debian12
+# Pages default to /app/data, the same place as in the previous Bun image.
+WORKDIR /app
 COPY --from=build /src/target/release/html-hoster /html-hoster
-COPY public /public
-ENV LOCAL_STORAGE_DIR=/data PORT=3000
+COPY public ./public
+ENV PORT=3000
 EXPOSE 3000
 ENTRYPOINT ["/html-hoster"]

@@ -24,15 +24,7 @@ API_KEY=change-me docker compose up -d
 
 Pages are kept in the `pages` volume. The server starts at `http://localhost:3000`. Swagger UI available at `/api/docs` in `development` and `demo` modes.
 
-### Two servers, same behavior
-
-| | `apps/api-rs` (Rust) | `apps/api` (Bun) |
-|---|---|---|
-| Memory when idle | 3 MB | 55 MB |
-| Peak memory under load | 26 MB | 198 MB |
-| Image | 4 MB compressed, no runtime needed | needs Bun |
-
-Both share the HTTP API, the MCP tools, the environment variables and the storage format, so you can switch in either direction without migrating data. Measured in Docker with 2 CPUs: 50 clients reading a 100 KB page, 20 clients publishing 1 MB pages and 20 clients submitting a page password.
+The server is a single Rust binary: about 3 MB of memory when idle and a 4 MB compressed image. It replaced the original Bun server in December 2026. If you run that one, see [Updating from the Bun server](#updating-from-the-bun-server).
 
 ---
 
@@ -201,7 +193,7 @@ curl -N -H "Authorization: Bearer $API_KEY" \
 
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/html-hoster)
 
-One-click deploy with the button above, or connect the GitHub repo manually. Set the service **Root Directory** to `apps/api-rs` for the Rust server, or `apps/api` for the Bun one. Each holds its own `railway.toml`. Set the required variables in the dashboard:
+One-click deploy with the button above, or connect the GitHub repo manually. Set the service **Root Directory** to `apps/api`, which holds the `railway.toml`. Set the required variables in the dashboard:
 
 ```
 API_KEY=...
@@ -211,20 +203,19 @@ APP_ENV=production
 
 Then choose where pages are kept, because the Railway filesystem is ephemeral:
 
-- **Volume:** attach one mounted at `/data` and set `LOCAL_STORAGE_DIR=/data`.
+- **Volume:** attach one mounted at `/app/data`. For another mount path, set `LOCAL_STORAGE_DIR` to it.
 - **S3:** set `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`.
 
-### Moving from the Bun server to the Rust one
+### Updating from the Bun server
 
-1. Back up the volume or bucket.
-2. Change the Root Directory from `apps/api` to `apps/api-rs`. Remove any custom build or start command from the service settings.
-3. Keep the same variables and the same volume. Pages, passwords and unlocked visitors keep working.
+Apply the update as usual. The Root Directory (`apps/api`), the variables and the volume or bucket stay the same. Pages, passwords, the API key and unlocked visitors keep working. A backup first is still a good idea.
 
-To go back, restore the previous Root Directory.
+To go back, roll back to the previous deployment in Railway, or deploy commit `9958ed5`, the last one with the Bun server. It reads the pages written by this one.
 
 What is different:
 
-- An invalid `PORT` or `MAX_HTML_SIZE_MB` stops the server at startup with a clear message. `MAX_HTML_SIZE_MB` takes a plain number: `5`, not `5MB`.
+- An invalid `PORT` or `MAX_HTML_SIZE_MB` stops the server at startup with a clear message.
+- Pages are listed in alphabetical order.
 - `.env` files are not read by the server itself. Docker Compose reads them.
 - A page whose metadata file is damaged answers 500 instead of being shown without its password. Publish it again with `password` set (or `null`) to repair it.
 - Storage failures answer 500 instead of 404, with the likely reason (full, access denied, bucket not found, unavailable). The log has the full detail.
@@ -234,24 +225,26 @@ What is different:
 ### Docker
 
 ```bash
-docker build -t html-hoster apps/api-rs
-docker run -d -p 3000:3000 -v html-hoster:/data \
+docker build -t html-hoster apps/api
+docker run -d -p 3000:3000 -v html-hoster:/app/data \
   -e API_KEY=secret -e PUBLIC_BASE_URL=https://html.yoursite.com \
   html-hoster
 ```
 
 Behind a reverse proxy, make it set `X-Real-IP`. The limit on password attempts uses it to tell visitors apart.
 
-### Manual (any host with Bun)
+### Manual (any host with Rust)
 
 ```bash
+cd apps/api
+cargo build --release
+
 API_KEY=secret \
 PUBLIC_BASE_URL=https://html.yoursite.com \
-STORAGE_DRIVER=s3 \
-S3_BUCKET=my-pages \
-... \
-bun run start
+./target/release/html-hoster
 ```
+
+Run it from `apps/api`, because it reads the landing page from `./public`.
 
 ### Local S3
 
@@ -285,29 +278,17 @@ Contributions are welcome. The project is intentionally small — keep that in m
 ```bash
 git clone https://github.com/codebyant/html-hoster
 
-# Rust server
-cd html-hoster/apps/api-rs
+cd html-hoster/apps/api
 API_KEY=dev APP_ENV=development cargo run
 cargo test
-
-# Bun server
-cd html-hoster/apps/api
-bun install
-cp .env.example .env
-bun run dev
 ```
 
-A change to the HTTP or MCP behavior must reach both servers. The parity suite sends the same requests to each and compares the answers:
-
-```bash
-cd apps/api-rs
-cargo build && bun parity/run.ts
-```
+`parity/run.ts` compares this server with the original Bun one. Run it after a change to the HTTP or MCP behavior; its header explains how.
 
 ### Project structure
 
 ```
-apps/api-rs/          # the hosting API in Rust
+apps/api/             # the hosting API (Rust)
   src/
     main.rs           # startup and graceful shutdown
     app.rs            # shared state, router, health check
@@ -318,38 +299,17 @@ apps/api-rs/          # the hosting API in Rust
     prompt.rs         # password form
     routes/           # api, docs, mcp, public
     storage/          # local, s3
-  public/             # copy of apps/api/public
-  parity/run.ts       # compares this server with apps/api
-apps/api/             # the hosting API in Bun
-  src/
-    index.ts          # app entry point, route mounting
-    config.ts         # env vars, typed config object
-    middleware/
-      auth.ts         # API key check (Bearer or raw token)
-      demo.ts         # blocks writes in demo mode
-    routes/
-      api.ts          # REST API routes
-      docs.ts         # OpenAPI spec + Swagger UI
-      mcp_route.ts    # MCP server over SSE (mcp-remote)
-      serve.ts        # landing page + public HTML serving
-    storage/
-      types.ts        # StorageDriver interface
-      local.ts        # filesystem implementation
-      s3.ts           # S3-compatible implementation
-      demo.ts         # no-op implementation for demo mode
-      index.ts        # factory (create_storage)
-    utils/
-      path.ts         # path validation (normalize_path, PathError)
   public/
     index.html        # landing page
     assets/           # static assets (logo, etc.)
     i18n/             # translation files (pt.json, en.json, ...)
+  parity/run.ts       # compares this server with the original Bun one
 apps/companion/       # desktop companion app (Tauri)
 ```
 
 ### Adding a translation
 
-1. Copy `apps/api/public/i18n/en.json` → `apps/api/public/i18n/{lang}.json`, and add the same file to `apps/api-rs/public/i18n/`
+1. Copy `apps/api/public/i18n/en.json` → `apps/api/public/i18n/{lang}.json`
 2. Translate all values (keep keys and `_meta.lang` / `_meta.flag` correct)
 3. Set `_meta.contributor` to your GitHub username
 4. Open a PR — the language switcher picks it up automatically
@@ -358,8 +318,8 @@ apps/companion/       # desktop companion app (Tauri)
 
 - Keep changes minimal and focused — one thing per PR
 - No new dependencies without discussion
-- TypeScript strict mode is on — no `any`. Rust must pass `cargo fmt --check` and `cargo clippy -- -D warnings`
-- New routes go through `normalize_path` (or `PagePath` in Rust) for anything user-supplied
+- Code must pass `cargo fmt --check` and `cargo clippy -- -D warnings`
+- New routes go through `PagePath` for anything user-supplied
 - Test the three modes (`development`, `demo`, `production`) if touching startup or middleware
 
 ---

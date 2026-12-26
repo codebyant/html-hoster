@@ -1,8 +1,12 @@
 /**
- * Sends the same requests to the Bun server (apps/api) and to this one, and compares
+ * Sends the same requests to the original Bun server and to this one, and compares
  * status, headers and body. Then checks that each can use the data the other wrote.
  *
- *   cargo build && (cd ../api && bun install) && bun parity/run.ts
+ * The Bun server is no longer in the tree. Take it from its last commit:
+ *
+ *   git worktree add ../../../html-hoster-bun 9958ed5
+ *   (cd ../../../html-hoster-bun/apps/api && bun install)
+ *   cargo build && BUN_API_DIR=../../../html-hoster-bun/apps/api bun parity/run.ts
  *
  * Set S3_ENDPOINT, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY to test the S3 driver. It
  * needs the empty buckets parity-bun, parity-rust and parity-shared.
@@ -12,7 +16,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 const ROOT = path.resolve(import.meta.dir, "..");
-const BUN_DIR = path.resolve(process.env.BUN_API_DIR ?? path.join(ROOT, "../api"));
+if (!process.env.BUN_API_DIR) throw new Error("Set BUN_API_DIR to the Bun server's folder");
+const BUN_DIR = path.resolve(process.env.BUN_API_DIR);
 const EXE = process.platform === "win32" ? ".exe" : "";
 const RUST_BIN = path.resolve(process.env.RUST_BIN ?? path.join(ROOT, `target/debug/html-hoster${EXE}`));
 const TEMP = mkdtempSync(path.join(tmpdir(), "parity-"));

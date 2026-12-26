@@ -1,8 +1,10 @@
 [build]
-builder = "nixpacks"
+builder = "dockerfile"
+dockerfilePath = "Dockerfile"
 
 [deploy]
-startCommand = "bun run start"
+# Replaces a start command left in the service settings by the previous Bun server.
+startCommand = "/html-hoster"
 healthcheckPath = "/health"
 healthcheckTimeout = 100
 restartPolicyType = "on_failure"
