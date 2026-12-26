@@ -17,13 +17,14 @@ curl -X PUT https://html.yoursite.com/api/pages/hello \
 ## Quick start
 
 ```bash
-cp .env.example .env
-# set API_KEY and PUBLIC_BASE_URL at minimum
-bun install
-bun run dev
+git clone https://github.com/codebyant/html-hoster
+cd html-hoster
+API_KEY=change-me docker compose up -d
 ```
 
-The server starts at `http://localhost:3000`. Swagger UI available at `/api/docs` in `development` and `demo` modes.
+Pages are kept in the `pages` volume. The server starts at `http://localhost:3000`. Swagger UI available at `/api/docs` in `development` and `demo` modes.
+
+The server is a single Rust binary: about 3 MB of memory when idle and a 4 MB compressed image. It replaced the original Bun server in December 2026. If you run that one, see [Updating from the Bun server](#updating-from-the-bun-server).
 
 ---
 
@@ -192,44 +193,78 @@ curl -N -H "Authorization: Bearer $API_KEY" \
 
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/html-hoster)
 
-One-click deploy with the button above, or connect the GitHub repo manually. Set the service **Root Directory** to `apps/api` (it holds `railway.toml` and `nixpacks.toml`). Set the required variables in the dashboard:
+One-click deploy with the button above, or connect the GitHub repo manually. Set the service **Root Directory** to `apps/api`, which holds the `railway.toml`. Set the required variables in the dashboard:
 
 ```
 API_KEY=...
 PUBLIC_BASE_URL=https://your-app.up.railway.app
 APP_ENV=production
-STORAGE_DRIVER=s3   # Railway filesystem is ephemeral — use S3 for persistence
-S3_BUCKET=...
-S3_ACCESS_KEY_ID=...
-S3_SECRET_ACCESS_KEY=...
 ```
 
-### Manual (any host with Bun)
+Then choose where pages are kept, because the Railway filesystem is ephemeral:
+
+- **Volume:** attach one mounted at `/app/data`. For another mount path, set `LOCAL_STORAGE_DIR` to it.
+- **S3:** set `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`.
+
+### Updating from the Bun server
+
+Apply the update as usual. The Root Directory (`apps/api`), the variables and the volume or bucket stay the same. Pages, passwords, the API key and unlocked visitors keep working. A backup first is still a good idea.
+
+To go back, roll back to the previous deployment in Railway, or deploy commit `9958ed5`, the last one with the Bun server. It reads the pages written by this one.
+
+What is different:
+
+- An invalid `PORT` or `MAX_HTML_SIZE_MB` stops the server at startup with a clear message.
+- Pages are listed in alphabetical order.
+- `.env` files are not read by the server itself. Docker Compose reads them.
+- A page whose metadata file is damaged answers 500 instead of being shown without its password. Publish it again with `password` set (or `null`) to repair it.
+- Storage failures answer 500 instead of 404, with the likely reason (full, access denied, bucket not found, unavailable). The log has the full detail.
+- The storage is checked at startup. A problem is logged, and the server keeps running.
+- Every request is logged with its method, path, status and duration.
+
+### Docker
 
 ```bash
+docker build -t html-hoster apps/api
+docker run -d -p 3000:3000 -v html-hoster:/app/data \
+  -e API_KEY=secret -e PUBLIC_BASE_URL=https://html.yoursite.com \
+  html-hoster
+```
+
+Behind a reverse proxy, make it set `X-Real-IP`. The limit on password attempts uses it to tell visitors apart.
+
+### Manual (any host with Rust)
+
+```bash
+cd apps/api
+cargo build --release
+
 API_KEY=secret \
 PUBLIC_BASE_URL=https://html.yoursite.com \
-STORAGE_DRIVER=s3 \
-S3_BUCKET=my-pages \
-... \
-bun run start
+./target/release/html-hoster
 ```
 
-### Local S3 with MinIO
+Run it from `apps/api`, because it reads the landing page from `./public`.
+
+### Local S3
+
+Any S3-compatible server works. For example, with [RustFS](https://github.com/rustfs/rustfs):
 
 ```bash
-docker run -p 9000:9000 -p 9001:9001 \
-  -e MINIO_ROOT_USER=minioadmin \
-  -e MINIO_ROOT_PASSWORD=minioadmin \
-  minio/minio server /data --console-address ":9001"
+docker run -p 9000:9000 \
+  -e RUSTFS_ACCESS_KEY=localadmin \
+  -e RUSTFS_SECRET_KEY=localadmin \
+  rustfs/rustfs
 ```
+
+Create the bucket, then set:
 
 ```env
 STORAGE_DRIVER=s3
 S3_ENDPOINT=http://localhost:9000
 S3_BUCKET=html-pages
-S3_ACCESS_KEY_ID=minioadmin
-S3_SECRET_ACCESS_KEY=minioadmin
+S3_ACCESS_KEY_ID=localadmin
+S3_SECRET_ACCESS_KEY=localadmin
 ```
 
 ---
@@ -242,39 +277,33 @@ Contributions are welcome. The project is intentionally small — keep that in m
 
 ```bash
 git clone https://github.com/codebyant/html-hoster
+
 cd html-hoster/apps/api
-bun install
-cp .env.example .env
-bun run dev
+API_KEY=dev APP_ENV=development cargo run
+cargo test
 ```
+
+`parity/run.ts` compares this server with the original Bun one. Run it after a change to the HTTP or MCP behavior; its header explains how.
 
 ### Project structure
 
 ```
-apps/api/             # the hosting API (this README)
+apps/api/             # the hosting API (Rust)
   src/
-    index.ts          # app entry point, route mounting
-    config.ts         # env vars, typed config object
-    middleware/
-      auth.ts         # API key check (Bearer or raw token)
-      demo.ts         # blocks writes in demo mode
-    routes/
-      api.ts          # REST API routes
-      docs.ts         # OpenAPI spec + Swagger UI
-      mcp_route.ts    # MCP server over SSE (mcp-remote)
-      serve.ts        # landing page + public HTML serving
-    storage/
-      types.ts        # StorageDriver interface
-      local.ts        # filesystem implementation
-      s3.ts           # S3-compatible implementation
-      demo.ts         # no-op implementation for demo mode
-      index.ts        # factory (create_storage)
-    utils/
-      path.ts         # path validation (normalize_path, PathError)
+    main.rs           # startup and graceful shutdown
+    app.rs            # shared state, router, health check
+    config.rs         # env vars, typed config
+    path.rs           # path validation (PagePath)
+    pages.rs          # publishing rules shared by REST and MCP
+    protection.rs     # password hashing, unlock cookie, attempt limit
+    prompt.rs         # password form
+    routes/           # api, docs, mcp, public
+    storage/          # local, s3
   public/
     index.html        # landing page
     assets/           # static assets (logo, etc.)
     i18n/             # translation files (pt.json, en.json, ...)
+  parity/run.ts       # compares this server with the original Bun one
 apps/companion/       # desktop companion app (Tauri)
 ```
 
@@ -289,8 +318,8 @@ apps/companion/       # desktop companion app (Tauri)
 
 - Keep changes minimal and focused — one thing per PR
 - No new dependencies without discussion
-- TypeScript strict mode is on — no `any`
-- New routes go through `normalize_path` for anything user-supplied
+- Code must pass `cargo fmt --check` and `cargo clippy -- -D warnings`
+- New routes go through `PagePath` for anything user-supplied
 - Test the three modes (`development`, `demo`, `production`) if touching startup or middleware
 
 ---

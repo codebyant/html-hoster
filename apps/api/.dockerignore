@@ -1,0 +1,7 @@
+target
+.git
+.env
+data
+parity
+tests
+*.md
